@@ -58,7 +58,6 @@ def test_catalog_names_real_verbs_and_docs() -> None:
             assert verb in cli.COMMANDS, (pipe["key"], verb)
         assert (root / str(pipe["doc"])).is_file(), pipe["doc"]
     index = (root / "docs" / "README.md").read_text(encoding="utf-8")
-    readme = (root / "README.md").read_text(encoding="utf-8")
     for pipe in catalog:
         doc_name = str(pipe["doc"]).split("/")[-1]
         row = next((l for l in index.splitlines() if l.startswith(f"| **{pipe['key']} ·")), None)
@@ -66,4 +65,4 @@ def test_catalog_names_real_verbs_and_docs() -> None:
         assert doc_name in row, (pipe["key"], "entry doc missing from its index row")
         for verb in pipe["verbs"]:
             assert f"`{verb}`" in row, (pipe["key"], verb, "missing from the index pipeline row")
-        assert any(l.startswith(f"| **{pipe['key']} ·") and doc_name in l for l in readme.splitlines()), (pipe["key"], "README pipeline row")
+        # This fork's README.md and README.ko.md cover only PixelForge; sprite-gen's own README is upstream (aldegad/sprite-gen).

@@ -4,7 +4,8 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-READMES = ["README.md", "README.ko.md", "README.ja.md", "README.zh-Hans.md", "README.es.md", "README.fr.md"]
+# This fork's README.md and README.ko.md cover only PixelForge; sprite-gen's own README is upstream (aldegad/sprite-gen).
+READMES = ["README.ja.md", "README.zh-Hans.md", "README.es.md", "README.fr.md"]
 
 
 def test_readme_hero_is_animated_and_links_to_the_showcase() -> None:

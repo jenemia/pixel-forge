@@ -46,9 +46,9 @@ def test_the_docs_teach_recolor() -> None:
     leaf = _read("docs/recolor.md")
     assert "sprite-gen recolor" in leaf
     assert "sprite-gen recolor-palette" in leaf
-    # The hub and the README route readers to the leaf.
+    # The hub routes readers to the leaf.
+    # This fork's README.md and README.ko.md cover only PixelForge; sprite-gen's own README is upstream (aldegad/sprite-gen).
     assert "docs/recolor.md" in _read("SKILL.md")
-    assert "docs/recolor.md" in _read("README.md")
     # The curation doc names the sidecar field the curator writes.
     assert "picked" in _read("docs/curation.md")
 

@@ -1,207 +1,84 @@
-<h1 align="center">sprite-gen</h1>
+<h1 align="center">pixel-forge</h1>
 
-<p align="center"><b>그림 한 장을 넣으면, 게임에 바로 쓸 수 있는 스프라이트가 나온다 — 아틀라스로, 또는 투명 모션 루프로.</b></p>
+<p align="center"><b>AI로 만든 픽셀아트 애니메이션을 모바일 게임의 메모리 목표에 맞추는 도구</b></p>
 
 <p align="center">
 
-[English](README.md) · **한국어** · [日本語](README.ja.md) · [简体中文](README.zh-Hans.md) · [Español](README.es.md) · [Français](README.fr.md)
+[English](README.md) · **한국어**
 
 </p>
 
-<p align="center"><sub>개발에 필요한 모델 API 비용을 <a href="https://github.com/sponsors/aldegad">GitHub 후원</a>으로 보탤 수 있어요. 원하시는 금액으로 일회성 또는 월간 후원을 선택할 수 있어요.</sub></p>
-
-<p align="center"><sub>sprite-gen 제작자가 게임 아트 일부를 이 도구로 만들며 개발 중인 <a href="https://store.steampowered.com/app/5045950/">Dungeon Sookuma</a>를 Steam에서 찜해 주세요.</sub></p>
-
-<p align="center">
-  <a href="https://youtu.be/zVu9YlbPtog"><img src="docs/assets/hero-v2-party.gif" width="960" alt="움직이는 sprite-gen v2 쇼케이스: 팔라딘, 늑대, 슬라임" /></a>
-</p>
-
-<p align="center"><sub>각 캐릭터는 <b>정지 이미지 한 장</b>에서 시작했다. 그록 이매진(Grok Imagine)이 생명을 불어넣었고, sprite-gen 이 투명 루프를 추출했으며, 하이퍼프레임즈(HyperFrames)가 이 쇼케이스를 조립했다.</sub></p>
-
-<p align="center">
-  <img src="docs/assets/village-scene.gif" width="600" alt="여러 겹의 배경과 투영된 그림자 속 그려진 마을을 걷는 사무라이와 동료들" />
-</p>
-
-<p align="center"><sub>sprite-gen 에셋으로 만든 별개의 마을 구성. 이 GIF 는 10초 영상을 20fps, 256색 팔레트로 보존한다.</sub></p>
+이 저장소는 [aldegad/sprite-gen](https://github.com/aldegad/sprite-gen)의 포크입니다.
+sprite-gen 자체의 설명, 설치, 사용법은 **원본 저장소의 README**를 보세요. 이 README는 이 포크에서 바꾼 것만 다룹니다.
 
 ---
 
-이미지 모델에 "스프라이트 시트"를 요청하면 어떤 결과가 나오는지는 이미 알 것이다. 프레임마다 얼굴이 바뀌는 캐릭터, 키잉이 안 되는 배경, 서로 겹치고 그리드에서 벗어나 떠도는 포즈, 그리고 게임 엔진이 실제로는 소비할 수 없는 PNG. 데모로는 귀엽지만 에셋으로는 쓸모없다.
+## 왜 수정했나
 
-`sprite-gen` 은 그 간극을 메우는 Codex/Claude 스킬이자 Python CLI 다. **기본 이미지 한 장**을 주면 행 단위로 생성을 이끌고, 캐릭터의 아이덴티티를 고정하고, 크로마 배경을 벗겨 진짜 알파로 만들고, 각 포즈를 깨끗한 투명 프레임으로 추출한 뒤, **기계가 읽을 수 있는 `manifest.json.frame_layout`** 과 함께 런타임 아틀라스를 굽는다. 또는 같은 정지 이미지를 비디오 모델에 넘겨 모션 상태별로 이음매 없는 투명 루프를 받을 수도 있다. 생성이 끝내 해결하지 못하는 마지막 10% 를 위해, **큐레이션 웹뷰**가 굽기 전에 비교·거부·미세 조정하고 루프를 실시간으로 확인하게 해준다.
+sprite-gen은 이미지 한 장에서 투명 배경의 스프라이트 애니메이션을 만들어 줍니다. 그런데 그 결과를 그대로 게임에 넣으면 문제가 세 가지 남습니다.
 
-측면 스프라이트는 `video-set`의 `--facing right|left`를 캔버스 배치와 클립 프롬프트에 일관되게 사용한다. 방향 판정기는 **기본적으로 기록만 남기며**(`--facing-fix none`), 높은 신뢰도에서도 틀릴 수 있다. `gen --ref image.png --facing right`는 생성 문장으로 방향을 요구한다. `gen`의 방향 기본값은 보존이며, 문장만으로 결과를 보장할 수는 없다. 보정은 `--facing-fix mirror` 또는 `gen --facing-fix regen`을 명시해야 하므로 먼저 스틸을 확인한다. [방향 옵션](SKILL.md#side-view-facing).
+1. **메모리가 너무 큽니다.** 프레임마다 RGBA8 텍스처를 한 장씩 올리면, 41프레임짜리 공격 동작 하나가 GPU에서 약 12.5 MB를 차지합니다. 캐릭터와 동작이 늘어나는 모바일 게임에서는 감당하기 어렵습니다.
+2. **대부분이 빈 공간입니다.** 캐릭터 주변의 투명 픽셀, 프레임 사이에 그대로인 부분, 실제 픽셀 해상도보다 크게 확대된 캔버스가 모두 메모리를 씁니다.
+3. **줄였을 때 무엇이 망가졌는지 알 수 없습니다.** 색을 줄이거나 압축하면 색, 외곽선, 피벗, 프레임 간 깜빡임이 바뀔 수 있는데, 정지 이미지를 눈으로 비교해서는 잘 보이지 않습니다.
 
-<p align="center"><sub>v2.5.3 공격 루프 예시(수동 컷 없음): README 영문판의 네 GIF(사무라이 클로디시, 슬라임, 두건 여우, 성기사)를 참고.</sub></p>
+그래서 sprite-gen이 만든 결과물(또는 다른 도구에서 온 프레임)을 받아 **게임 리소스 쪽을 맡는 별도 패키지 `pixel_forge`** 를 더했습니다. 줄이는 방법마다 메모리를 계산하고, 원본과 비교해 몇 픽셀이 어떻게 바뀌었는지 숫자로 남긴 뒤, 목표를 만족하는 후보를 추천합니다.
 
-## PixelForge: 변환 전후 비교
+`sprite_gen/` 코드는 고치지 않았습니다. `pixel_forge`는 sprite-gen의 측정된 부품(픽셀 격자 검출, 격자 축소, `palette.lock.json` 형식)만 가져다 쓰므로, 원본 sprite-gen의 업데이트를 계속 병합할 수 있습니다.
 
-이 포크는 **PixelForge**(`pixel-forge`, [문서](docs/pixel-forge.md))를 더합니다. 스프라이트 애니메이션이 메모리를 얼마나 차지하는지, 줄인 버전마다 어떤 픽셀이 바뀌었는지를 셉니다. 아래는 이 저장소의 팔라딘 공격 루프(`docs/assets/attack-paladin.gif`, 41프레임, 318×240)의 변환 전후입니다. 각 행은 저장한 바이트를 참조 디코더로 다시 그린 결과이고, 오른쪽 열은 원본과의 채널별 차이를 4배로 키운 것입니다.
+## 무엇을 바꿨나
+
+| 바뀐 곳 | 내용 |
+|---|---|
+| `pixel_forge/` (새 패키지) | 실제 픽셀 해상도 분석, 공유 팔레트(median-cut · k-means, OKLab · PerfectPixel 가중 거리 2ΔR²+4ΔG²+3ΔB² 등)와 중요 색 보호, 프레임 트리밍 · 중복 제거 · 아틀라스 패킹, 인덱스 · 투명 타일 제거 · ASTC 텍스처, 8×8 보이는 픽셀 타일 형식의 인코더와 참조 디코더, GPU 메모리 계산, 화질 지표와 회귀 검증, 비교 화면, Godot · Bevy · Unity 내보내기 |
+| `pixel-forge` 명령 | `demo`, `analyze`, `optimize`, `export`, `palette-lock`, `verify`, `figure` |
+| `tests/pixel_forge/` | 새 테스트 78개 (타일 형식의 바이트 규격, 손상 데이터 거부, 왕복 일치 등) |
+| `pyproject.toml` | `pixel-forge` 콘솔 스크립트, `pixel_forge` 패키지와 데이터, 선택 의존성 `yaml` |
+| `docs/pixel-forge.md` | 기능, 설정, 판정 기준, 타일 규격, 내보내기 형식 전체 설명 |
+| `docs/assets/pixel-forge/` | 아래 전후 비교 그림과 수치 CSV |
+
+## 효과
+
+원본 저장소에 있는 팔라딘 공격 GIF(`docs/assets/attack-paladin.gif`, 41프레임, 318×240)로 잰 결과입니다. 각 행은 저장된 바이트를 참조 디코더로 다시 그린 것이고, 오른쪽 열은 원본과의 채널별 차이를 4배로 키운 것입니다.
 
 <p align="center">
-  <img src="docs/assets/pixel-forge/paladin-before-after.png" width="960" alt="팔라딘 0, 14, 28번 프레임: 원본, RGB 타일, 16색 색인 타일, 255색 색인 타일과 4배 차이 열">
+  <img src="docs/assets/pixel-forge/paladin-before-after.png" width="960" alt="팔라딘 0, 14, 28 프레임: 원본, RGB 타일, 16색 인덱스 타일, 255색 인덱스 타일, 4배 차이 열">
 </p>
 <p align="center">
   <img src="docs/assets/pixel-forge/paladin-bytes.png" width="720" alt="버전별 바이트: 원본 12,516,480, RGB 타일 2,864,568, 16색 타일 1,084,548, 255색 타일 1,088,372">
 </p>
 
-| 버전 | 바이트 | 절감 | RGB MAE | 바뀐 보이는 픽셀 | 화면상 무손실 |
+| 버전 | 바이트 | 절감 | RGB MAE | 바뀐 보이는 픽셀 | 화면상 동일 |
 |---|---:|---:|---:|---:|:---:|
-| 원본, 프레임마다 RGBA8 텍스처 1장 | 12,516,480 | 0% | 0 | 0 | ✅ |
+| 원본 (프레임마다 RGBA8 텍스처) | 12,516,480 | 0% | 0 | 0 | ✅ |
 | 트리밍 + RGB 타일 (8×8, 보이는 픽셀만) | 2,864,568 | 77.11% | 0 | 0 | ✅ |
-| 16색 팔레트 + 색인 타일 | 1,084,548 | 91.34% | 10.31 | 874,150 | — |
-| 255색 팔레트 + 색인 타일 | 1,088,372 | 91.30% | 3.12 | 850,652 | — |
+| 16색 팔레트 + 인덱스 타일 | 1,084,548 | 91.34% | 10.31 | 874,150 | — |
+| 255색 팔레트 + 인덱스 타일 | 1,088,372 | 91.30% | 3.12 | 850,652 | — |
 
-RGB 타일은 보이는 색과 알파를 모두 그대로 지킵니다(투명 위치의 숨은 RGB 는 저장하지 않습니다). 팔레트 행은 색을 바꾸고서야 90% 목표에 닿습니다. 이 GIF 는 프레임 전체에 이미 8,797색을 쓰고 있습니다. 바이트는 인코딩한 데이터로 CPU 에서 계산한 값이며 실제 GPU 메모리는 측정하지 않았습니다. 모든 후보의 수치는 [paladin-results.csv](docs/assets/pixel-forge/paladin-results.csv)에 있습니다. 같은 그림을 만들려면:
+- **색을 하나도 바꾸지 않고 77% 줄었습니다.** RGB 타일은 보이는 픽셀의 색과 알파를 그대로 지킵니다(투명한 곳의 숨은 RGB만 저장하지 않습니다).
+- **90% 넘게 줄이려면 색이 바뀝니다.** 이 GIF는 프레임 전체에 8,797색을 쓰고 있어서, 팔레트 후보는 91%까지 줄어드는 대신 색 변화가 생깁니다. 어느 쪽을 쓸지는 숫자와 그림을 보고 고를 수 있습니다.
+- 합성 검객 벤치마크(`benchmarks/synthetic_swordsman.py`, 15프레임, 1800 KiB)에서는 실제 픽셀 해상도를 복원하면 색 변화 없이 99.6%(7.1 KiB), 색 잡음이 있는 입력에서는 화질 '우수' 판정으로 93.6%(114.7 KiB)까지 줄었습니다. 합성 데이터의 수치이므로 실제 캐릭터에서는 직접 재야 합니다.
+- 바이트는 인코딩된 데이터로 CPU에서 계산한 값입니다. **실제 기기의 GPU 메모리는 아직 재지 않았습니다.**
+
+모든 후보의 수치는 [paladin-results.csv](docs/assets/pixel-forge/paladin-results.csv)에 있습니다.
+
+## 사용법
 
 ```bash
-pip install -e .
+pip install -e ".[yaml]"
 pixel-forge figure docs/assets/attack-paladin.gif --frames 0,14,28 \
-  --out before-after.png --chart bytes.png --csv results.csv
+  --out before-after.png --chart bytes.png --csv results.csv   # 위 그림과 표 다시 만들기
+pixel-forge analyze ./my-character                              # 현재 비용과 낭비 요소
+pixel-forge optimize ./my-character --out ./pf --export         # 후보 측정, 추천, compare.html
+pixel-forge verify approved/report.json ./pf/report.json        # 화질 회귀 검사 (실패 시 exit 1)
 ```
 
-## 요청으로 시작하기
+입력 폴더 형식, 설정 키, 판정 기준, 타일 규격, 엔진별 내보내기 형식은 [docs/pixel-forge.md](docs/pixel-forge.md)에 있습니다.
 
-**스프라이트**나 **이미지**를 요청하면 된다. 에이전트가 접근 권한을 확인하고, 빠진 프로바이더/모션 선택만 물어보고, 기존 파이프라인을 실행해 파일을 전달한다. 큐레이션 뷰는 선택 사항이다. 선택을 한 번 저장해 두면 스프라이트와 이미지 기본값을 따로 재사용할 수 있고, 일회성 요청은 그 값을 덮어쓰지 않는다. [사용자 워크플로와 기본값](docs/user-workflow.md).
+## 검증
 
-## 파이프라인, 독립 도구, 씬
+- `tests/pixel_forge`: 77개 통과, 1개 건너뜀(`astcenc`가 없는 환경)
+- sprite-gen 기존 동작이 그대로인지: `tests/frames`, `tests/compose`, `tests/packaging` 740개 통과
 
-두 스프라이트 파이프라인은 순서가 정해진 생성 흐름이다. 도구 그룹은 독립적인 명령들을 담고 있고, 씬 생성은 완성된 에셋을 소비하는 선택적 워크플로다. `sprite-gen --help` 는 이 지도를 출력하고, 명령을 소유한 코드 도메인별로 묶어 보여준다.
+## 라이선스와 출처
 
-```mermaid
-flowchart LR
-    subgraph A["A · 아틀라스 행"]
-        direction LR
-        a1[prepare] --> a2["gen · gen-set"] --> a3[extract] --> a5[compose-atlas]
-        a5 -.-> a4["curation (선택)"]
-        a4 --> a5
-    end
-    subgraph B["B · 비디오 → 루프"]
-        direction LR
-        b1[video-canvas] --> b2[video] --> b3[video-frames] --> b4[video-loop]
-    end
-    subgraph C["C · 유틸리티"]
-        direction LR
-        c1[cutout] ~~~ c2[slice-sheet] ~~~ c3[unpack-atlas]
-    end
-    subgraph D["D · 후처리"]
-        direction LR
-        d1[recolor] ~~~ d2[export-*]
-    end
-    subgraph E["E · 에셋 도구 (독립)"]
-        e1[background-tile] ~~~ e2[shadow] ~~~ e3[inspect-motion]
-    end
-    subgraph S["S · 씬 (선택)"]
-        s1["기존 에셋 + scene.json"] --> s2[scene-render]
-        s1 --> s3[scene-inspect]
-    end
-```
-
-| 파이프라인 / 도구 그룹 / 워크플로 | 무엇이 들어가고 → 무엇이 나오는가 | 문서 |
-|---|---|---|
-| **A · 아틀라스 행** | 정지 이미지 한 장 + 상태 목록 → `sprite-sheet-alpha.png` + `manifest.json.frame_layout`, 아이들 포즈에 **Breathe** 가 구워짐 | [run-contract](docs/run-contract.md) · [breathing](docs/breathing.md) |
-| **B · 비디오 → 루프** | 정지 이미지 한 장 → 상태별로 이음매 없는 투명 GIF / WebP / 스트립, 그록 이매진이 움직이고 실제 주기에서 잘라냄 | [video-pipeline](docs/video-pipeline.md) · [video](docs/video.md) |
-| **C · 유틸리티** | 가져온 이미지 또는 그리드 시트 → 깨끗한 투명 컷; 완성된 아틀라스 → 큐레이터가 바로 쓸 수 있는 런 | [sheet-slicing](docs/sheet-slicing.md) · [curation](docs/curation.md) |
-| **D · 후처리** | 완성된 시트 → 결정론적 컬러웨이, Aseprite / Phaser / Flame 익스포트 | [recolor](docs/recolor.md) · [engine-export](docs/engine-export.md) |
-| **E · 에셋 도구** | 독립적인 PNG 또는 애니메이션 → 반복 타일, 투영 그림자, 모션/접지 측정 | [asset-tools](docs/asset-tools.md) |
-| **S · 씬** | 기존 에셋 + 배치, 카메라, 조명 → PNG 프레임, MP4/GIF, 검사 및 배치 메타데이터 | [scene](docs/scene.md) |
-
-전체 색인: [`docs/README.md`](docs/README.md). 도메인 및 파이프라인 다이어그램이 포함된 아키텍처: [`docs/architecture.md`](docs/architecture.md).
-
-## 실제로 얻는 것
-
-- **투명 스프라이트 아틀라스** (`sprite-sheet-alpha.png`) — 진짜 알파, 남은 크로마 테두리 없음, 흰 배경 대비로 검증됨 ([추출기가 벗겨내는 대신 언믹싱하는 이유](docs/chroma-alpha.md)).
-- **런타임 매니페스트** (`manifest.json.frame_layout`) — 절대 프레임 사각형, 상태별 fps 와 루프 플래그. 엔진은 사각형을 샘플링할 뿐, 그리드를 추측하지 않는다.
-- **Breathe** — 정지된 아이들이 살아 있는 루프가 된다. 사이드카 필드 하나로 큐레이션한 프레임 위에 결정론적 스쿼시 & 스트레치를 굽고, 해부학을 인지하며 픽셀 단위로 정확하다 ([자세히](docs/breathing.md)).
-- **그리드를 벗어나지 않는 픽셀 아트** — 백본 래티스(Backbone Lattice)가 피사체 전체에 대해 하나의 그리드를 측정하고 모든 컷을 거기에 고정한다 ([자세히](docs/pixel-unfake.md)).
-- **비디오에서 나온 모션 루프** — 점프에는 세로로 긴 캔버스, 공격에는 가로로 넓은 캔버스가 주어지고, 루프 지점은 클립 자체의 주기이며, 일회성 동작은 대기 → 동작 → 대기로 잘린다. 걷기 루프는 발이 엇갈리는 순간을 세어 두 걸음 한 바퀴로 자르고 튄 프레임을 매끄럽게 다듬는다 ([자세히](docs/video-pipeline.md)).
-- **결정론적 컬러웨이** — `recolor` 가 팔레트 맵으로 N 개의 변형 시트를 굽는다. 같은 입력이면 같은 출력 바이트 ([자세히](docs/recolor.md)).
-- **눈으로 확인하는 QA** — 상태별 GIF 와 컨택트 시트로, 무엇이든 출고되기 전에 모션을 모션으로서 판단한다. 주기적 이동(걷기/달리기)은 모션 QA 를 실제로 통과하기 전까지 실험적 상태로 남는다.
-- **독립적인 에셋 도구** — 반복 배경을 만들고, 발 앵커에서 그림자를 투영하고, 타이밍·중복 포즈·접지 증거를 검사한다. 발이 모호하면 미검증 측정값이 나온다 ([자세히](docs/asset-tools.md)).
-- **선택적 씬 생성** — 기존 PNG, 외부 프레임 시퀀스, 루프 스트립 또는 런타임 아틀라스를 이름 붙인 평면에 배치하고, 카메라 모션과 공유 그림자 투영을 적용한다. 스프라이트 생성은 이 단계 전에 끝나도 된다 ([자세히](docs/scene.md)).
-
-## 퀵스타트
-
-```bash
-# 새 virtualenv 에 설치 (Pillow, NumPy) — venv 가 유일하게 지원되는 인터프리터다
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e .
-sprite-gen --help
-```
-
-**A · 아틀라스 행** — 정지 이미지 한 장에서 런타임 아틀라스로.
-
-```bash
-sprite-gen prepare --out-dir <run> --character-id <id> --base-image base.png   # 요청, 가이드, 프롬프트
-sprite-gen gen-set --run-dir <run> --provider codex                            # 모든 상태 행, 한 번에 4개씩
-sprite-gen extract --run-dir <run>                                             # 크로마 → 투명 프레임
-sprite-gen compose-atlas --run-dir <run>                                       # sprite-sheet-alpha.png + manifest.json
-sprite-gen curation --run-dir <run>                                            # (선택) 고르고, 미세 조정하고, breathe
-```
-
-**B · 비디오 → 루프** — 정지 이미지 한 장에서 투명 루프로 (`ffmpeg`, `img2webp`, 그리고 본인의 `grok` 로그인 또는 `XAI_API_KEY` 필요). 걷기·달리기 루프의 튀는 칸 수리와 방향 세트의 주기 맞춤은 RIFE 로 한다: `sprite-gen rife install` 로 한 번 설치한다. 없으면 그 루프는 찍힌 그대로 잘리고 경고가 남는다 ([loop-repair](docs/loop-repair.md)).
-
-```bash
-sprite-gen video-set --base side=still.png --states idle,walk,run,jump,attack --out-dir set/
-# 항목별로: video-canvas → video → video-frames → video-loop; set/table.md 가 모든 결과의 이름을 담는다
-```
-
-에이전트에 연결된 영상 MCP 로 클립을 만든다면: 지크(ZCRE) MCP 로 에이전트가 사용자 본인의 ZCRE 계정에서 클립을 만들고 sprite-gen 이 그 클립을 자른다. `sprite-gen video-prompt --direction side --state walk --no-last-frame` 가 프롬프트를 내고, 받은 mp4 는 `video-frames`·`video-loop` 가 받고, 여러 방향으로 자른 걷기는 `video-cycle-align` 이 한 주기 길이로 맞춘다. ZCRE 의 Grok Imagine 1.5 에는 끝 프레임이 없어 걷기·달리기·점프만 된다([방법](docs/video-pipeline.md#a-clip-from-a-video-mcp-on-your-agent--zcre)).
-
-한쪽 손목의 시계, 머리 한쪽의 핀처럼 좌우가 다른 캐릭터라면: 오른쪽을 보는 그림을 뒤집으면 소품이 반대쪽으로 가니 왼쪽을 보는 방향은 따로 그린다. `sprite-gen gen --direction side --facing left --handed "the black smartwatch=left wrist"` 가 그 방향에서 소품이 어디 있는지 문장으로 넣고, `video-set --facing right,left --handed …` 가 옆·대각 방향을 각자 그린 스틸로 양쪽 다 찍으며, `sprite-gen handed-check` 가 색으로 표시된 소품이 맞는 쪽에 있는지 프레임마다 확인한다. 왼쪽을 따로 그리면 그만큼 값이 더 들어 기본은 지금처럼 반전이다([방법](docs/video-pipeline.md#handedness--an-item-on-one-side)).
-
-**C · 유틸리티** — 각각 독립적으로 쓴다.
-
-```bash
-sprite-gen cutout icon.png --white-check              # 흰색/아이보리 → 매트, 마젠타/그린 → 크로마 엔진
-sprite-gen slice-sheet --sheet sheet.png --chroma-key magenta --grid 3x2   # 다중 인물 시트 → 셀별 컷
-sprite-gen unpack-atlas --atlas sheet.png             # 완성된 아틀라스 → 큐레이터용 런 (또는 --pngs-dir folder/)
-```
-
-**D · 후처리** — 다시 생성하지 않고 완성된 시트를 다듬는다.
-
-```bash
-sprite-gen recolor-palette --base <run>/sprite-sheet-alpha.png --out palette.draft.json
-sprite-gen recolor --run-dir <run> --spec recolor.spec.json      # → <run>/variants/
-sprite-gen export-aseprite --run-dir <run>                       # Phaser / Flame 용 Aseprite JSON
-```
-
-**E · 에셋 도구** — 각각 다른 도구에서 나온 아트워크를 포함해 기존 에셋을 받는다.
-
-```bash
-sprite-gen background-tile --source background.png --period 512 --overlap 32 --out tile.png
-sprite-gen shadow --source walk.strip.json --out-dir shadows/
-sprite-gen inspect-motion --source walk.strip.json --out motion.json
-# 같은 발 접지가 확실하고 발 ROI 가 분리되어 있을 때만:
-sprite-gen inspect-motion --source walk.strip.json --contacts 0:4 --foot-box 20,70,32,10 --out stance.json
-```
-
-**S · 씬** — 선택적 구성 워크플로. [씬 계약](docs/scene.md)에 전체 스펙이 있다.
-
-```bash
-sprite-gen scene-render --spec scene.json --out-dir render/ --formats png,mp4 --export-layers
-sprite-gen scene-inspect --spec scene.json --out scene-check.json
-```
-
-에이전트를 위한 워크플로, 게이트, 계약은 [`SKILL.md`](SKILL.md) 에 있다.
-
-## 스킬로 설치하기
-
-```bash
-python3 ~/.codex/skills/.system/skill-installer/scripts/install-skill-from-github.py \
-  --repo aldegad/sprite-gen --path . --name sprite-gen
-```
-
-이미지 생성은 이 엔진의 일부다 (`sprite_gen.gen`, 이미 내고 있는 구독으로 도는 프로바이더 `codex` 와 `grok`, 그리고 서버·SaaS 용으로 호출당 과금되며 명시해야만 도는 `openai` 프로바이더; 범용 `image-gen` 스킬은 그 위에 얹힌 얇은 셔틀이다). 비디오는 **본인의** 자격 증명 — `grok` CLI 로그인 또는 `XAI_API_KEY` — 을 사용하며, 레포에는 아무것도 함께 배포되지 않는다 ([docs/video.md](docs/video.md)).
-
-`sprite-gen` 은 CPython 3.10+ 를 지원하고, CI 는 3.10 과 3.14 에서 돈다. 퀵스타트에는 `venv`/`ensurepip` 이 동작하는 Python 이 필요하다.
-
-## 출처 표기
-
-컴포넌트 행 워크플로는 Apache-2.0 라이선스의 `hatch-pet` 스킬에서 영감을 받았지만, 범용 게임 스프라이트 아틀라스를 대상으로 하며 펫 패키지나 펫 비주얼 에셋은 포함하지 않는다.
-
-커뮤니티 기여, 실험, 그리고 그 출발점이 된 풀 리퀘스트는 [`CONTRIBUTORS.md`](CONTRIBUTORS.md) 에 기록되어 있다.
-
-## 라이선스
-
-Apache-2.0
+원본 sprite-gen(Copyright 2026 Alex Kim)은 Apache License 2.0이며, 이 포크도 같은 라이선스를 따릅니다. 원본의 [LICENSE](LICENSE)와 [NOTICE](NOTICE)를 그대로 둡니다. `sprite_gen/`, `SKILL.md`, PixelForge 외의 `docs/` 문서, `CHANGELOG.md`, 다른 언어 README는 원본 그대로입니다.
