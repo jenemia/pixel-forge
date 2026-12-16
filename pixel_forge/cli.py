@@ -7,6 +7,7 @@
     pixel-forge export ./swordsman --out ./pf/export   # recommended candidate (or --candidate ID)
     pixel-forge palette-lock ./swordsman --size 64 --out palette.lock.json
     pixel-forge verify approved/report.json pf/report.json
+    pixel-forge figure docs/assets/attack-paladin.gif --frames 0,10,20 --out compare.png
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import unicodedata
 from pathlib import Path
 
 from . import __version__
+from .analysis import figures
 from .analysis.report import analyze
 from .compression.formats import mib
 from .config import load_config
@@ -98,8 +100,9 @@ def cmd_optimize(args) -> int:
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
         (out / "report.json").write_text(json.dumps(result.to_dict(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        table = figures.write_csv(result, out / "results.csv")
         page = viewer.write(result, out / "compare.html", _input_arg(args), embed=args.embed)
-        print(f"\nreport: {out / 'report.json'}\ncompare: {page}")
+        print(f"\nreport: {out / 'report.json'}\ntable: {table}\ncompare: {page}")
         if args.export:
             chosen = result.recommended or result.best_quality
             if chosen is not None:
@@ -145,6 +148,50 @@ def cmd_verify(args) -> int:
     if not findings:
         print("no regression")
     return 1 if findings else 0
+
+
+def _default_picks(result: OptimizationResult) -> list[str]:
+    """Source-resolution true colour RGB tiles, plus the smallest palette and the smallest
+    exact palette in indexed tiles: the storage-only change next to the colour changes."""
+    picks = []
+    pool = [c for c in result.candidates if c.resolution == "source" and c.variant is not None]
+    rgb = [c for c in pool if c.format == "rgb_tiles"]
+    if rgb:
+        picks.append(rgb[0].id)
+    idx = [c for c in pool if c.format == "indexed_tiles"]
+    lossy = [c for c in idx if not c.variant.palette.lossless]
+    if lossy:
+        picks.append(min(lossy, key=lambda c: len(c.variant.palette)).id)
+        picks.append(max(lossy, key=lambda c: len(c.variant.palette)).id)
+    exact = [c for c in idx if c.variant.palette.lossless]
+    if exact:
+        picks.append(exact[0].id)
+    return list(dict.fromkeys(picks))
+
+
+def cmd_figure(args) -> int:
+    sprite_set = load_sprite_set(args.input)
+    conf = load_config(args.config)
+    if args.target is not None:
+        conf["target_memory_reduction"] = args.target
+    result = optimize(sprite_set, conf)
+    picks = [c for c in (args.candidates or "").split(",") if c] or _default_picks(result)
+    frames = [int(v) for v in args.frames.split(",") if v.strip()]
+    title = args.title or f"{sprite_set.name}: {sprite_set.frame_count()} frames, {sprite_set.canvas[0]}x{sprite_set.canvas[1]}"
+    fig = figures.comparison_figure(result, picks, frames, args.out, scale=args.scale, title=title)
+    print(f"wrote {fig}")
+    if args.chart:
+        chart = figures.storage_chart(result, picks, args.chart, title=f"{sprite_set.name}: bytes after each step",
+                                      target=conf["target_memory_reduction"])
+        print(f"wrote {chart}")
+    if args.csv:
+        print(f"wrote {figures.write_csv(result, args.csv)}")
+    for cid in ["source", *picks]:
+        c = result.by_id(cid)
+        px = c.details.get("pixels") or {}
+        print(f"  {cid:32s} {c.memory_bytes:>10,} B  {c.reduction:6.2f}%  MAE {px.get('rgb_mae', 0):.4f}  "
+              f"changed {px.get('rgb_changed', 0):,}  screen unchanged {px.get('visible_equal', True)}")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -195,6 +242,19 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--candidate")
     v.add_argument("--memory-growth", type=float, default=0.0, help="allowed memory growth, fraction")
     v.set_defaults(func=cmd_verify)
+
+    f = sub.add_parser("figure", help="before/after picture (and bytes chart, CSV) for chosen candidates")
+    f.add_argument("input", type=Path, help="a sprite-set folder or an animated GIF/PNG/WebP")
+    f.add_argument("--config", type=Path)
+    f.add_argument("--target", type=float)
+    f.add_argument("--candidates", help="comma-separated candidate ids (default: RGB tiles and indexed tiles)")
+    f.add_argument("--frames", default="0", help="comma-separated frame numbers, counted from 0 over all animations")
+    f.add_argument("--scale", type=int, default=2)
+    f.add_argument("--title")
+    f.add_argument("--out", type=Path, required=True)
+    f.add_argument("--chart", type=Path, help="also write a bytes chart here")
+    f.add_argument("--csv", type=Path, help="also write every candidate's numbers here")
+    f.set_defaults(func=cmd_figure)
     return p
 
 

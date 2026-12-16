@@ -4,8 +4,10 @@
 Distances are swappable because "which colour is closest" is a taste question:
 
 - `rgb`      plain Euclidean sRGB — fast, the classic median-cut answer, over-weights blue.
-- `weighted` perceptual channel weights (the PerfectPixel-style weighted distance, here the
-             "redmean" low-cost approximation): red/blue weights move with the mean red level.
+- `weighted` PerfectPixel Studio's channel weights, 2ΔR² + 4ΔG² + 3ΔB²
+             (internal/sprite/quantize.go at a1385cc). The quantizers split and average in the
+             space scaled by √(2, 4, 3), where plain Euclidean distance is this distance.
+- `redmean`  the "redmean" low-cost approximation: red/blue weights move with the mean red level.
 - `oklab`    Euclidean OKLab (Björn Ottosson, 2020) — the default; distances read as ΔE and the
              quality thresholds are expressed in it.
 """
@@ -15,7 +17,11 @@ from collections.abc import Callable
 
 import numpy as np
 
-DISTANCES = ("oklab", "weighted", "rgb")
+DISTANCES = ("oklab", "weighted", "rgb", "redmean")
+
+# PerfectPixel Studio's weighted distance: 2ΔR² + 4ΔG² + 3ΔB².
+PP_WEIGHTS = np.array([2.0, 4.0, 3.0])
+_PP_SCALE = np.sqrt(PP_WEIGHTS)
 
 
 def srgb_to_linear(rgb: np.ndarray) -> np.ndarray:
@@ -53,12 +59,16 @@ def to_space(rgb: np.ndarray, distance: str) -> np.ndarray:
     """Coordinates a quantizer averages and splits in for the given distance."""
     if distance == "oklab":
         return srgb_to_oklab(rgb)
+    if distance == "weighted":
+        return np.asarray(rgb, dtype=np.float64) * _PP_SCALE
     return np.asarray(rgb, dtype=np.float64)
 
 
 def from_space(values: np.ndarray, distance: str) -> np.ndarray:
     if distance == "oklab":
         return oklab_to_srgb(values)
+    if distance == "weighted":
+        return np.asarray(values, dtype=np.float64) / _PP_SCALE
     return np.asarray(values, dtype=np.float64)
 
 
@@ -84,9 +94,13 @@ def pairwise(distance: str) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
         return np.sqrt(((a[:, None, :] - b[None, :, :]) ** 2).sum(-1))
 
     def weighted(colors: np.ndarray, palette: np.ndarray) -> np.ndarray:
+        a, b = np.asarray(colors, np.float64), np.asarray(palette, np.float64)
+        return np.sqrt((((a[:, None, :] - b[None, :, :]) ** 2) * PP_WEIGHTS).sum(-1))
+
+    def redmean(colors: np.ndarray, palette: np.ndarray) -> np.ndarray:
         return _redmean(np.asarray(colors)[:, None, :], np.asarray(palette)[None, :, :])
 
-    return {"oklab": oklab, "rgb": rgb, "weighted": weighted}[distance]
+    return {"oklab": oklab, "rgb": rgb, "weighted": weighted, "redmean": redmean}[distance]
 
 
 def delta_e(a: np.ndarray, b: np.ndarray) -> np.ndarray:

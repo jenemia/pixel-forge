@@ -168,3 +168,66 @@ def grade(r: QualityReport, t: Thresholds) -> tuple[str, list[str]]:
 GRADE_RANK = {"lossless": 4, "excellent": 3, "good": 2, "review": 1, "unmeasured": 0}
 
 
+
+
+# ----------------------------------------------------------------------------- pixel counts
+
+LARGE_RGB_STEP = 16
+
+
+def pixel_diff(reference: list[np.ndarray], candidate: list[np.ndarray], mae_min_alpha: int = 1,
+               visible_alpha: int = ALPHA) -> dict:
+    """Plain pixel counts of what changed (docs/pixel-forge.md, "픽셀 변화 집계와 바이트 원장").
+
+    - `rgb_mae`          mean absolute RGB error per channel over pixels whose reference alpha is
+                         at least `mae_min_alpha` (1 = every visible pixel; 255 = opaque only).
+    - `rgb_changed`      of those pixels, how many differ in at least one channel;
+    - `rgb_large`        how many differ by `LARGE_RGB_STEP` (16) or more in at least one channel.
+    - `alpha_changed`    pixels whose alpha differs, anywhere.
+    - `lost` / `added`   pixels that stopped / started being shown at alpha `visible_alpha` (128).
+    - `rgba_changed`     pixels whose full RGBA differs, hidden RGB under alpha 0 included.
+    - `visible_colors`   distinct RGB among the candidate's visible pixels (alpha > 0).
+    - `visible_equal`    alpha identical and RGB identical wherever the reference is visible:
+                         what the screen shows is unchanged.
+
+    MAE does not see colour appearing where the reference was transparent; `added` does.
+    """
+    if len(reference) != len(candidate):
+        raise ValueError(f"{len(reference)} reference frames, {len(candidate)} candidate frames")
+    abs_sum = 0
+    n_mae = rgb_changed = rgb_large = alpha_changed = lost = added = rgba_changed = 0
+    visible_ok = True
+    keys = []
+    for ref, cand in zip(reference, candidate):
+        if ref.shape != cand.shape:
+            raise ValueError(f"frame shapes differ: {ref.shape} vs {cand.shape}")
+        ra, ca = ref[..., 3], cand[..., 3]
+        sel = ra >= max(1, mae_min_alpha)
+        d = np.abs(ref[..., :3].astype(np.int16) - cand[..., :3].astype(np.int16))
+        ds = d[sel]
+        abs_sum += int(ds.sum())
+        n_mae += int(sel.sum())
+        rgb_changed += int((ds.max(-1) > 0).sum()) if ds.size else 0
+        rgb_large += int((ds.max(-1) >= LARGE_RGB_STEP).sum()) if ds.size else 0
+        alpha_changed += int((ra != ca).sum())
+        lost += int(((ra >= visible_alpha) & (ca < visible_alpha)).sum())
+        added += int(((ra < visible_alpha) & (ca >= visible_alpha)).sum())
+        rgba_changed += int(np.any(ref != cand, axis=-1).sum())
+        vis = ra > 0
+        if visible_ok and (not np.array_equal(ra, ca) or np.any(d[vis] > 0)):
+            visible_ok = False
+        px = cand[ca > 0][:, :3].astype(np.uint32)
+        keys.append((px[:, 0] << 16) | (px[:, 1] << 8) | px[:, 2])
+    colors = int(np.unique(np.concatenate(keys)).size) if keys else 0
+    return {
+        "rgb_mae": round(abs_sum / (3 * n_mae), 6) if n_mae else 0.0,
+        "mae_pixels": n_mae,
+        "rgb_changed": rgb_changed,
+        "rgb_large": rgb_large,
+        "alpha_changed": alpha_changed,
+        "lost": lost,
+        "added": added,
+        "rgba_changed": rgba_changed,
+        "visible_colors": colors,
+        "visible_equal": visible_ok,
+    }

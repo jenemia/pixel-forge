@@ -1,0 +1,23 @@
+id,label,format,palette_size,gpu_bytes,file_bytes,saving_percent,rgb_mae,rgb_changed,rgb_large,alpha_changed,lost,added,rgba_changed,visible_colors,visible_equal,grade,verdict
+source,원본 (프레임별 RGBA8),rgba8,,12516480,,0.0,0.0,0,0,0,0,0,0,,True,lossless,source
+source-truecolor-rgba8,RGBA8,rgba8,,9143568,1889464,26.9478,0.0,0,0,0,0,0,0,8797,True,lossless,below_target
+source-truecolor-rgb_tiles,RGB 타일,rgb_tiles,,2864568,2864628,77.1136,0.0,0,0,0,0,0,0,8797,True,lossless,below_target
+source-truecolor-astc_4x4,ASTC 4×4,astc_4x4,,2287584,,81.7234,,,,,,,,,,unmeasured,below_target
+source-p16-indexed,16색 + 인덱스,indexed,16,2286916,311370,81.7288,10.30976,874150,367671,0,0,0,874150,16,False,review,below_target
+source-p16-sparse_indexed,16색 + 인덱스+투명 타일 제거,sparse_indexed,16,1017448,311370,91.8711,10.30976,874150,367671,0,0,0,874150,16,False,review,review
+source-p16-indexed_tiles,16색 + 색인 타일,indexed_tiles,16,1084548,1084628,91.335,10.30976,874150,367671,0,0,0,874150,16,False,review,review
+source-p32-indexed,32색 + 인덱스,indexed,32,2286916,435317,81.7288,7.24865,857738,246399,0,0,0,857738,32,False,good,below_target
+source-p32-sparse_indexed,32색 + 인덱스+투명 타일 제거,sparse_indexed,32,1048808,435317,91.6206,7.24865,857738,246399,0,0,0,857738,32,False,good,recommended
+source-p32-indexed_tiles,32색 + 색인 타일,indexed_tiles,32,1084804,1084884,91.333,7.24865,857738,246399,0,0,0,857738,32,False,good,candidate
+source-p48-indexed,48색 + 인덱스,indexed,48,2286916,493422,81.7288,5.971177,854952,193445,0,0,0,854952,48,False,good,below_target
+source-p48-sparse_indexed,48색 + 인덱스+투명 타일 제거,sparse_indexed,48,1064680,493422,91.4938,5.971177,854952,193445,0,0,0,854952,48,False,good,candidate
+source-p48-indexed_tiles,48색 + 색인 타일,indexed_tiles,48,1085060,1085140,91.3309,5.971177,854952,193445,0,0,0,854952,48,False,good,candidate
+source-p64-indexed,64색 + 인덱스,indexed,64,2286916,531842,81.7288,5.445629,854574,158999,0,0,0,854574,64,False,good,below_target
+source-p64-sparse_indexed,64색 + 인덱스+투명 타일 제거,sparse_indexed,64,1080680,531842,91.3659,5.445629,854574,158999,0,0,0,854574,64,False,good,candidate
+source-p64-indexed_tiles,64색 + 색인 타일,indexed_tiles,64,1085316,1085396,91.3289,5.445629,854574,158999,0,0,0,854574,64,False,good,candidate
+source-p128-indexed,128색 + 인덱스,indexed,128,2286916,649616,81.7288,4.030404,856403,97680,0,0,0,856403,128,False,review,below_target
+source-p128-sparse_indexed,128색 + 인덱스+투명 타일 제거,sparse_indexed,128,1096808,649616,91.2371,4.030404,856403,97680,0,0,0,856403,128,False,review,review
+source-p128-indexed_tiles,128색 + 색인 타일,indexed_tiles,128,1086340,1086420,91.3207,4.030404,856403,97680,0,0,0,856403,128,False,review,review
+source-p256-indexed,255색 + 인덱스,indexed,255,2286916,666067,81.7288,3.118628,850652,56507,0,0,0,850652,255,False,good,below_target
+source-p256-sparse_indexed,255색 + 인덱스+투명 타일 제거,sparse_indexed,255,1104936,666067,91.1722,3.118628,850652,56507,0,0,0,850652,255,False,good,candidate
+source-p256-indexed_tiles,255색 + 색인 타일,indexed_tiles,255,1088372,1088452,91.3045,3.118628,850652,56507,0,0,0,850652,255,False,good,candidate

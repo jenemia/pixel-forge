@@ -12,7 +12,9 @@ On disk a set is a folder:
       idle/000.png 001.png   one folder per animation, frames in name order
       run/...
 
-A folder holding PNGs directly (no sub-folders) is one animation named after the folder.
+A folder holding PNGs directly (no sub-folders) is one animation named after the folder. A single
+animated image file (GIF, animated PNG/WebP) is one animation too, its frame time read from the
+file.
 """
 from __future__ import annotations
 
@@ -90,8 +92,27 @@ def _frame_files(folder: Path) -> list[Path]:
     return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES)
 
 
+ANIMATED_SUFFIXES = (".gif", ".png", ".webp", ".apng")
+
+
+def load_animated_file(path: str | Path) -> SpriteSet:
+    """Every frame of an animated image as one animation; fps from its first frame's duration."""
+    from PIL import ImageSequence  # noqa: PLC0415
+
+    path = Path(path)
+    with Image.open(path) as im:
+        duration = im.info.get("duration") or 0
+        frames = [clean_transparent(to_rgba(f)) for f in ImageSequence.Iterator(im)]
+    fps = 1000.0 / duration if duration else DEFAULT_FPS
+    sprite_set = SpriteSet(name=path.stem, animations=[Animation(path.stem, frames, fps=fps)])
+    sprite_set.validate()
+    return sprite_set
+
+
 def load_sprite_set(path: str | Path) -> SpriteSet:
     root = Path(path).expanduser().resolve()
+    if root.is_file() and root.suffix.lower() in ANIMATED_SUFFIXES:
+        return load_animated_file(root)
     if not root.is_dir():
         raise FileNotFoundError(f"{root} is not a folder of frames")
     manifest: dict = {}

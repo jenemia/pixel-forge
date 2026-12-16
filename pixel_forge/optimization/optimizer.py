@@ -8,7 +8,9 @@ A candidate is (resolution × palette × texture format):
 2. palette     none, or a shared palette of N colours (protected colours kept);
 3. pipeline    alpha binarised (paletted / native), every frame trimmed, duplicates stored once,
                MaxRects atlas;
-4. format      rgba8 / rgba4444 / indexed / sparse_indexed / astc_* / etc2_rgba8.
+4. format      rgba8 / rgba4444 / indexed / sparse_indexed / astc_* / etc2_rgba8, and the 8x8
+               visible-pixel tile format (rgb_tiles / indexed_tiles), whose bytes come from
+               actually encoding the atlas and whose reference decoder draws the frames back.
 
 Memory is the resident GPU size of what ships. Quality is measured by drawing every frame of
 every animation back onto the source canvas and comparing with the source (quality.metrics).
@@ -16,29 +18,38 @@ every animation back onto the source canvas and comparing with the source (quali
 Verdicts: `source` (the baseline, one RGBA8 texture per source frame), `recommended`, `candidate`
 (meets the target, quality good or better), `review` (meets the target, quality needs a human),
 `below_target`, `unmeasured` (meets the target, quality cannot be measured here — e.g. ASTC
-without an encoder). When nothing is recommended the result still names the best-quality and
-the smallest candidate.
+without an encoder), and with `lossless: true` in the request `changed` (what the screen shows is
+no longer the source's: a visible colour or an alpha changed). When nothing is recommended the
+result still names the best-quality and the smallest candidate.
+
+Every candidate's `details.bytes` keeps three numbers apart: `gpu_estimate` (what it occupies
+once uploaded, computed), `file` (the PNG or tile file it ships as) and `device_measured`
+(null: nothing here runs on a device). `details.pixels` counts what changed against the source;
+for a tile candidate `details.roundtrip` counts what the encode/decode changed against its own
+input, so a palette's loss and the storage's loss are never added together.
 """
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass, field
 
 import numpy as np
+from PIL import Image
 
 from ..analysis.grid import NativeGrid, detect_native_grid, expand_to_canvas, restore_logical
-from ..compression import astc
+from ..compression import astc, tilecodec
 from ..compression.formats import PALETTE_LUT_BYTES, get_format
 from ..compression.tiles import SparseTiles, sparse_tiles
 from ..core import SpriteSet
 from ..palette.lock import load_lock
 from ..palette.quantize import MAX_INDEXED, Palette, binarize_alpha, build_palette, color_stats, quantize_frames
-from ..quality.metrics import GRADE_RANK, QualityReport, Thresholds, compare, grade
+from ..quality.metrics import GRADE_RANK, QualityReport, Thresholds, compare, grade, pixel_diff
 from .frames import Dedupe, TrimmedFrame, dedupe, trim, untrim
 from .pack import Packing, compose, pack
 
 VERDICT_LABELS = {
     "source": "원본", "recommended": "추천 후보", "candidate": "후보", "review": "검수 필요",
-    "below_target": "목표 미달", "unmeasured": "품질 미측정",
+    "below_target": "목표 미달", "unmeasured": "품질 미측정", "changed": "원본 색 변경",
 }
 GRADE_LABELS = {"lossless": "무손실", "excellent": "우수", "good": "양호", "review": "검수 필요", "unmeasured": "미측정"}
 
@@ -95,6 +106,7 @@ class OptimizationResult:
     best_quality: Candidate | None
     smallest: Candidate | None
     palettes: dict[str, Palette]
+    skipped: list[dict] = field(default_factory=list)
 
     def by_id(self, cid: str) -> Candidate:
         for c in self.candidates:
@@ -117,6 +129,8 @@ class OptimizationResult:
             "best_quality": self.best_quality.id if self.best_quality else None,
             "smallest": self.smallest.id if self.smallest else None,
             "palettes": {k: p.to_dict() for k, p in self.palettes.items()},
+            "lossless": bool(self.config.get("lossless", False)),
+            "skipped": self.skipped,
             "candidates": [c.to_dict() for c in self.candidates],
         }
 
@@ -209,13 +223,42 @@ def _quality(sprite_set: SpriteSet, frames: dict[str, list[np.ndarray]], protect
     return compare(_source_frames(sprite_set), frames, protected, thresholds)
 
 
-def _format_candidates(variant: Variant, formats: list[str], conf: dict) -> list[tuple[str, int, dict, np.ndarray | None, SparseTiles | None]]:
-    """(format, memory, details, re-encoded atlas or None when pixels are unchanged, sparse tiles)."""
+def _png_bytes(image: np.ndarray) -> int:
+    buf = io.BytesIO()
+    Image.fromarray(image).save(buf, format="PNG", optimize=True)
+    return buf.tell()
+
+
+def _tile_candidate(variant: Variant, name: str) -> tuple:
+    """Encode the atlas in the tile format, decode it with the reference decoder, and count."""
+    try:
+        if name == "rgb_tiles":
+            blob = tilecodec.encode_rgb_pages(variant.atlas)
+        else:
+            idx = variant.index_atlas
+            blob = tilecodec.encode_indexed_pages(idx.astype(np.int16) - 1, idx > 0, variant.palette.colors)
+    except tilecodec.TileFormatError as err:
+        return (name, None, {"skipped": str(err)}, None, None)
+    decoded = tilecodec.decode_pages(blob)
+    roundtrip = pixel_diff([variant.atlas], [decoded])
+    details = {"tiles": blob.ledger(), "file_bytes": len(blob.to_bytes()), "roundtrip": roundtrip}
+    encoded = None if np.array_equal(decoded, variant.atlas) else decoded
+    return (name, blob.nbytes, details, encoded, None)
+
+
+def _format_candidates(variant: Variant, formats: list[str], conf: dict) -> list[tuple[str, int | None, dict, np.ndarray | None, SparseTiles | None]]:
+    """(format, memory, details, re-encoded atlas or None when pixels are unchanged, sparse tiles).
+
+    A memory of None means the format does not apply here; details["skipped"] says why."""
     out = []
     mip = bool(conf["packing"]["mipmaps"])
     w, h = variant.packing.width, variant.packing.height
     for name in formats:
         fmt = get_format(name)
+        if fmt.tile_codec:
+            if (variant.palette is None) == (name == "rgb_tiles"):
+                out.append(_tile_candidate(variant, name))
+            continue
         if fmt.needs_palette_shader:
             if variant.palette is None:
                 continue
@@ -250,7 +293,7 @@ def _label(resolution: str, grid: NativeGrid | None, palette: Palette | None, fm
         else:
             parts.append(f"{len(palette)}색" + (" (무손실)" if palette.lossless else ""))
     names = {"rgba8": "RGBA8", "rgba4444": "RGBA4444", "indexed": "인덱스", "sparse_indexed": "인덱스+투명 타일 제거",
-             "etc2_rgba8": "ETC2"}
+             "etc2_rgba8": "ETC2", "rgb_tiles": "RGB 타일", "indexed_tiles": "색인 타일"}
     parts.append(names.get(fmt, fmt.replace("astc_", "ASTC ").replace("x", "×")))
     return " + ".join(parts)
 
@@ -272,6 +315,7 @@ def optimize(sprite_set: SpriteSet, conf: dict, grid: NativeGrid | None = None) 
     formats = list(conf["compression"]["candidates"])
     candidates: list[Candidate] = []
     palettes: dict[str, Palette] = {}
+    skipped: list[dict] = []
 
     source_q = QualityReport(measured=True, silhouette_iou=1.0, delta_e_mean=0.0, delta_e_p99=0.0, psnr=float("inf"),
                              flicker=0.0, pivot_shift=0.0, grade="lossless")
@@ -300,7 +344,11 @@ def optimize(sprite_set: SpriteSet, conf: dict, grid: NativeGrid | None = None) 
             if palette is not None:
                 palettes[key] = palette
             protected = list(palette.protected) if palette is not None else list(pal_conf["protect"])
+            source_flat = [f for a in sprite_set.animations for f in a.frames]
             for fmt, mem, details, encoded, sparse in _format_candidates(variant, formats, conf):
+                if mem is None:
+                    skipped.append({"candidate": f"{key}-{fmt}", "reason": details.get("skipped", "")})
+                    continue
                 frames = variant.canvas_frames
                 if encoded is False:  # lossy format, no encoder here
                     quality = QualityReport(measured=False, grade="unmeasured",
@@ -312,8 +360,14 @@ def optimize(sprite_set: SpriteSet, conf: dict, grid: NativeGrid | None = None) 
                 else:
                     quality = _quality(sprite_set, frames, protected, thresholds, variant.lossless)
                 quality = _apply_preserve(quality, conf["preserve"], thresholds)
+                if frames is not None:
+                    details["pixels"] = pixel_diff(source_flat, [f for n in frames for f in frames[n]])
+                file_bytes = details.pop("file_bytes", None)
+                if file_bytes is None and fmt in ("rgba8", "indexed", "sparse_indexed"):
+                    file_bytes = _png_bytes(variant.index_atlas if fmt != "rgba8" else variant.atlas)
                 details = {
                     **details,
+                    "bytes": {"gpu_estimate": int(mem), "file": file_bytes, "device_measured": None},
                     "atlas": [variant.packing.width, variant.packing.height],
                     "unique_frames": len(variant.dedupe.unique),
                     "duplicate_frames": variant.dedupe.duplicates,
@@ -326,8 +380,9 @@ def optimize(sprite_set: SpriteSet, conf: dict, grid: NativeGrid | None = None) 
                     100.0 * (1 - mem / base) if base else 0.0, quality, details,
                     variant=variant, frames=frames, sparse=sparse))
 
-    recommended, best_q, smallest = _decide(candidates, target)
-    return OptimizationResult(sprite_set, conf, grid, base, candidates, recommended, best_q, smallest, palettes)
+    recommended, best_q, smallest = _decide(candidates, target, bool(conf.get("lossless", False)))
+    return OptimizationResult(sprite_set, conf, grid, base, candidates, recommended, best_q, smallest, palettes,
+                              skipped)
 
 
 def _apply_preserve(q: QualityReport, preserve: dict, t: Thresholds) -> QualityReport:
@@ -349,10 +404,14 @@ def _quality_key(c: Candidate) -> tuple:
             -(q.flicker or 0.0), -c.memory_bytes)
 
 
-def _decide(candidates: list[Candidate], target: float) -> tuple[Candidate | None, Candidate | None, Candidate | None]:
+def _decide(candidates: list[Candidate], target: float,
+            lossless: bool = False) -> tuple[Candidate | None, Candidate | None, Candidate | None]:
     pool = [c for c in candidates if c.verdict != "source"]
     for c in pool:
-        if c.reduction + 1e-9 < target:
+        pixels = c.details.get("pixels")
+        if lossless and not (pixels and pixels["visible_equal"]):
+            c.verdict = "changed" if pixels else "unmeasured"
+        elif c.reduction + 1e-9 < target:
             c.verdict = "below_target"
         elif c.quality.grade == "unmeasured":
             c.verdict = "unmeasured"

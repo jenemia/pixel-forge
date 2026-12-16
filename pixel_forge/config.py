@@ -7,17 +7,19 @@
       palette:
         candidates: [16, 32, 48, 64, 128, 256]
         algorithm: median-cut             # median-cut | kmeans
-        distance: oklab                   # oklab | weighted | rgb
+        distance: oklab                   # oklab | weighted (2ΔR²+4ΔG²+3ΔB²) | rgb | redmean
         protect: ["#FF2030"]              # colours that always keep a slot
         auto_protect: true                # also protect colours the palette would lose
         lock: null                        # palette.lock.json to use as-is
       resolution: {detect_native_pixel_grid: true, allow_measured_grid: true}
       compression:
-        candidates: [rgba8, indexed, sparse_indexed, astc_4x4]
+        candidates: [rgba8, indexed, sparse_indexed, rgb_tiles, indexed_tiles, astc_4x4]
         tile: 8
       packing: {padding: 1, max_size: 4096, power_of_two: false, mipmaps: false}
       dedupe: {tolerance: 0}
       quality: {}                          # overrides of quality.metrics.Thresholds
+      lossless: false                      # true: a candidate that changes what the screen shows
+                                           # (a visible colour or an alpha) is never recommended
 
 Every key is optional; `DEFAULTS` is the request above minus `protect` and `lock`.
 """
@@ -37,10 +39,12 @@ DEFAULTS: dict = {
     "palette": {"candidates": [16, 32, 48, 64, 128, 256], "algorithm": "median-cut", "distance": "oklab",
                 "protect": [], "auto_protect": True, "lock": None},
     "resolution": {"detect_native_pixel_grid": True, "allow_measured_grid": True},
-    "compression": {"candidates": ["rgba8", "indexed", "sparse_indexed", "astc_4x4"], "tile": 8},
+    "compression": {"candidates": ["rgba8", "indexed", "sparse_indexed", "rgb_tiles", "indexed_tiles", "astc_4x4"],
+                    "tile": 8},
     "packing": {"padding": 1, "max_size": 4096, "power_of_two": False, "mipmaps": False},
     "dedupe": {"tolerance": 0.0},
     "quality": {},
+    "lossless": False,
 }
 
 
@@ -82,6 +86,7 @@ def normalize(raw: dict | None) -> dict:
         if name not in FORMATS:
             raise ValueError(f"unknown compression candidate {name!r}; choose from {', '.join(FORMATS)}")
     conf["dedupe"]["tolerance"] = float(conf["dedupe"]["tolerance"])
+    conf["lossless"] = bool(conf.get("lossless", False))
     return conf
 
 

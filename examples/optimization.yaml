@@ -10,7 +10,7 @@ optimization:
   palette:
     candidates: [16, 32, 48, 64, 128, 256]
     algorithm: median-cut      # median-cut | kmeans
-    distance: oklab            # oklab | weighted | rgb
+    distance: oklab            # oklab | weighted (2ΔR²+4ΔG²+3ΔB²) | rgb | redmean
     protect: []                # e.g. ["#FF2030"] — colours that always keep a slot
     auto_protect: true
     lock: null                 # path to a palette.lock.json to use as-is
@@ -24,6 +24,8 @@ optimization:
       - rgba8
       - indexed
       - sparse_indexed
+      - rgb_tiles                # 8x8 visible-pixel tiles (binary alpha only)
+      - indexed_tiles
       - astc_4x4
     tile: 8
 

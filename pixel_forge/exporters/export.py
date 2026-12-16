@@ -13,6 +13,9 @@ Paletted candidates:
 sparse_indexed:
   tiles.png             R8 atlas of the unique non-empty tiles
   tilemap.bin           little-endian uint16 per atlas tile (0 = empty, n = tile n-1), described in sprite.json
+rgb_tiles / indexed_tiles:
+  atlas.pft             the 8x8 visible-pixel tile file (compression/tilecodec.py): a 20-byte header,
+                        offset table, masks, colour records, palette; its byte ledger in sprite.json
 ASTC with an encoder:   atlas.astc
 Engines (`engines`):    godot/<name>.tres (SpriteFrames), bevy/<name>.atlas.json (TextureAtlasLayout
                         rects + animations), unity/<name>.json (TexturePacker JSON-Hash, which Unity's
@@ -27,7 +30,7 @@ import numpy as np
 from PIL import Image
 
 from ..analysis.grid import _edges_for
-from ..compression import astc
+from ..compression import astc, tilecodec
 from ..compression.formats import get_format
 from ..optimization.frames import foot_pivot
 from ..optimization.optimizer import Candidate, OptimizationResult
@@ -130,6 +133,16 @@ def export(result: OptimizationResult, cand: Candidate, out: str | Path, engines
         _save_gray(out / "tiles.png", cand.sparse.tile_texture)
         cand.sparse.tile_map.astype("<u2").tofile(out / "tilemap.bin")
     fmt = get_format(cand.format)
+    if fmt.tile_codec:
+        if cand.format == "rgb_tiles":
+            blob = tilecodec.encode_rgb_pages(variant.atlas)
+        else:
+            idx = variant.index_atlas
+            blob = tilecodec.encode_indexed_pages(idx.astype(np.int16) - 1, idx > 0, variant.palette.colors)
+        (out / "atlas.pft").write_bytes(blob.to_bytes())
+        manifest["textures"]["tiles_file"] = "atlas.pft"
+        manifest["tiles_file"] = {**blob.ledger(), "layout": "docs/pixel-forge.md, 8x8 tile format",
+                                  "index": "palette entry i = palette.colors[i]" if blob.mode == "indexed" else None}
     if cand.format.startswith("astc_"):
         manifest["textures"]["astc"] = "atlas.astc" if astc.encode(out / "atlas.png", out / "atlas.astc", fmt.block) else None
 

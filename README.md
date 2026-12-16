@@ -41,6 +41,32 @@ For side sprites, `video-set` uses `--facing right|left` consistently across can
 </p>
 <p align="center"><sub>v2.5.3 attack loops straight out of the video pipeline: one still each, Grok Imagine clip, frames gate, automatic loop selection. No manual cut points.</sub></p>
 
+## PixelForge: before and after
+
+This fork adds **PixelForge** (`pixel-forge`, [docs](docs/pixel-forge.md)), which measures how much memory a sprite animation takes and which pixels each smaller version changes. Below, the repository's own paladin attack loop (`docs/assets/attack-paladin.gif`, 41 frames, 318×240) before and after. Each row is drawn back from its stored bytes by the reference decoder; the right column is the per-channel difference from the source ×4.
+
+<p align="center">
+  <img src="docs/assets/pixel-forge/paladin-before-after.png" width="960" alt="Paladin frames 0, 14 and 28: source, RGB tiles, 16-colour indexed tiles and 255-colour indexed tiles, with a x4 difference column">
+</p>
+<p align="center">
+  <img src="docs/assets/pixel-forge/paladin-bytes.png" width="720" alt="Bytes per version: source 12,516,480; RGB tiles 2,864,568; 16-colour tiles 1,084,548; 255-colour tiles 1,088,372">
+</p>
+
+| Version | Bytes | Saving | RGB MAE | Visible pixels changed | Screen unchanged |
+|---|---:|---:|---:|---:|:---:|
+| Source, one RGBA8 texture per frame | 12,516,480 | 0% | 0 | 0 | ✅ |
+| Trimmed + RGB tiles (8×8, visible pixels only) | 2,864,568 | 77.11% | 0 | 0 | ✅ |
+| 16-colour palette + indexed tiles | 1,084,548 | 91.34% | 10.31 | 874,150 | — |
+| 255-colour palette + indexed tiles | 1,088,372 | 91.30% | 3.12 | 850,652 | — |
+
+RGB tiles keep every visible colour and alpha exactly (the hidden RGB under transparent pixels is not stored). The palette rows reach the 90% target only by changing colours: the GIF already carries 8,797 colours across its frames. Bytes are computed on the CPU from the encoded data; memory on a real GPU is not measured. Every candidate's numbers are in [paladin-results.csv](docs/assets/pixel-forge/paladin-results.csv). To make the same picture:
+
+```bash
+pip install -e .
+pixel-forge figure docs/assets/attack-paladin.gif --frames 0,14,28 \
+  --out before-after.png --chart bytes.png --csv results.csv
+```
+
 ## Start with a request
 
 Ask for **sprites** or **an image**. The agent checks access, asks only for missing provider/motion choices, runs the existing pipeline, and delivers the files. The curation view is optional. Save your choices once to reuse separate sprite and image defaults; a one-off request does not overwrite them. [User workflow and defaults](docs/user-workflow.md).
