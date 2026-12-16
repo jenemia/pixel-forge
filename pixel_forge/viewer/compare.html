@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PixelForge — __TITLE__</title>
+<style>
+  :root { --bg:#14161b; --panel:#1d2027; --line:#2c3039; --text:#e6e8ee; --dim:#9aa0ad; --accent:#6aa8ff;
+          --good:#5fd08a; --warn:#f0b54a; --bad:#ef6a6a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; justify-content:space-between; align-items:center; padding:12px 20px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; letter-spacing:.02em; }
+  header .set { color:var(--dim); font-family:ui-monospace, monospace; }
+  section { padding:14px 20px; border-bottom:1px solid var(--line); }
+  .stage { display:flex; gap:18px; overflow-x:auto; padding-bottom:6px; }
+  .col { flex:0 0 auto; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px; text-align:center; }
+  .col.pick { outline:2px solid var(--accent); }
+  .col h3 { margin:0 0 6px; font-size:13px; font-weight:600; max-width:260px; min-height:2.9em; }
+  .col canvas { image-rendering: pixelated; display:block; margin:0 auto; cursor:pointer; }
+  .col .mem { margin-top:6px; font-variant-numeric:tabular-nums; }
+  .col .meta { color:var(--dim); font-size:12px; }
+  .badge { display:inline-block; padding:1px 7px; border-radius:10px; font-size:11px; margin-top:4px; }
+  .v-recommended { background:#1f4d33; color:#a9f0c4; } .v-candidate { background:#24395c; color:#bcd5ff; }
+  .v-review { background:#5a4317; color:#ffd88f; } .v-below_target { background:#3a3d45; color:#c3c7d0; }
+  .v-unmeasured { background:#3a3d45; color:#c3c7d0; } .v-source { background:#2f3340; color:#e6e8ee; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  button, label.tog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 10px; cursor:pointer; font:inherit; }
+  button.on { background:var(--accent); color:#0b1020; border-color:var(--accent); }
+  label.tog input { margin-right:6px; }
+  .sep { width:1px; height:22px; background:var(--line); margin:0 6px; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--dim); font-weight:500; }
+  td.num { text-align:right; }
+  tr.shown td:first-child::before { content:"● "; color:var(--accent); }
+  tr { cursor:pointer; }
+  .note { color:var(--dim); font-size:12px; }
+  code { background:#0e1014; padding:2px 6px; border-radius:4px; }
+  .export { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<header><h1>PixelForge</h1><span class="set" id="setname"></span></header>
+
+<section><div class="stage" id="stage"></div></section>
+
+<section class="bar" id="playbar">
+  <button id="play" class="on">❚❚ Pause</button>
+  <span class="sep"></span>
+  <span id="anims" class="bar"></span>
+  <span class="sep"></span>
+  <span id="zooms" class="bar"></span>
+  <span class="sep"></span>
+  <button id="step">Step ▸</button>
+  <span class="note" id="frameinfo"></span>
+</section>
+
+<section class="bar">
+  <label class="tog"><input type="checkbox" data-ov="diff">오차 강조</label>
+  <label class="tog"><input type="checkbox" data-ov="outline">외곽선 비교</label>
+  <label class="tog"><input type="checkbox" data-ov="grid">픽셀 격자 표시</label>
+  <label class="tog"><input type="checkbox" data-ov="pivot">피벗 표시</label>
+  <label class="tog"><input type="checkbox" data-ov="flicker">색상 변화 추적</label>
+  <label class="tog"><input type="checkbox" data-ov="scene">게임 배경 합성</label>
+</section>
+
+<section class="export">
+  <strong>선택한 결과로 내보내기</strong>
+  <code id="cmd"></code>
+  <button id="copy">복사</button>
+  <span class="note">열을 클릭하거나 아래 표에서 후보를 고르세요. 표의 행을 클릭하면 비교 화면에 추가/제거됩니다.</span>
+</section>
+
+<section>
+  <table id="table"><thead><tr>
+    <th>변환 결과</th><th>화질</th><th class="num">ΔE 평균</th><th class="num">깜빡임</th><th class="num">외곽 IoU</th>
+    <th class="num">메모리</th><th class="num">메모리 절감</th><th>판정</th><th>비고</th></tr></thead><tbody></tbody></table>
+  <p class="note" id="summary"></p>
+</section>
+
+<script>
+const DATA = /*__DATA__*/null;
+const $ = (s) => document.querySelector(s);
+const MiB = (b) => (b / 1048576).toFixed(b < 1048576 ? 3 : 2) + " MiB";
+const pct = (v) => v == null ? "—" : (v * 100).toFixed(2) + "%";
+const state = { anim: DATA.animations[0].name, playing: true, frame: 0, zoom: DATA.default_zoom, pick: DATA.recommended || "source",
+                shown: new Set(DATA.shown), ov: {} };
+const decoded = {};  // cid -> anim -> [ImageData]
+
+function decode(uri) {
+  return new Promise((ok) => { const im = new Image(); im.onload = () => {
+    const c = document.createElement("canvas"); c.width = im.width; c.height = im.height;
+    const x = c.getContext("2d"); x.drawImage(im, 0, 0); ok(x.getImageData(0, 0, im.width, im.height)); }; im.src = uri; });
+}
+async function load() {
+  for (const c of DATA.candidates) {
+    if (!c.frames) continue;
+    decoded[c.id] = {};
+    for (const [name, uris] of Object.entries(c.frames)) decoded[c.id][name] = await Promise.all(uris.map(decode));
+  }
+}
+function anim() { return DATA.animations.find((a) => a.name === state.anim); }
+
+function buildStage() {
+  const stage = $("#stage"); stage.innerHTML = "";
+  const [w, h] = DATA.canvas;
+  for (const c of DATA.candidates.filter((c) => state.shown.has(c.id))) {
+    const col = document.createElement("div"); col.className = "col" + (c.id === state.pick ? " pick" : "");
+    col.innerHTML = `<h3>${c.label}</h3>`;
+    const cv = document.createElement("canvas"); cv.width = w * state.zoom; cv.height = h * state.zoom; cv.dataset.cid = c.id;
+    cv.title = c.id; cv.onclick = () => { state.pick = c.id; buildStage(); updateCmd(); };
+    col.appendChild(cv);
+    col.insertAdjacentHTML("beforeend", `<div class="mem">${MiB(c.memory_bytes)} · ${c.reduction_percent.toFixed(1)}%</div>
+      <div class="meta">${c.grade_label}${c.frames ? "" : " — 미리보기 없음"}</div><span class="badge v-${c.verdict}">${c.verdict_label}</span>`);
+    stage.appendChild(col);
+  }
+  draw();
+}
+
+function checker(ctx, w, h, z) {
+  if (state.ov.scene) {
+    const g = ctx.createLinearGradient(0, 0, 0, h * z); g.addColorStop(0, "#8fc4e8"); g.addColorStop(.72, "#d9ecf5");
+    g.addColorStop(.72, "#5d8a3a"); g.addColorStop(1, "#3f6427"); ctx.fillStyle = g; ctx.fillRect(0, 0, w * z, h * z); return;
+  }
+  const s = 8; for (let y = 0; y < h * z; y += s) for (let x = 0; x < w * z; x += s) {
+    ctx.fillStyle = ((x / s + y / s) & 1) ? "#2a2d34" : "#23262c"; ctx.fillRect(x, y, s, s); }
+}
+
+function draw() {
+  const a = anim(); const n = a.frames; const i = state.frame % n; const prev = (i - 1 + n) % n;
+  const [w, h] = DATA.canvas; const z = state.zoom;
+  const src = decoded.source[a.name];
+  $("#frameinfo").textContent = `frame ${i + 1}/${n} · ${a.fps} fps${a.loop ? " · loop" : ""}`;
+  for (const cv of document.querySelectorAll("#stage canvas")) {
+    const ctx = cv.getContext("2d"); ctx.imageSmoothingEnabled = false;
+    checker(ctx, w, h, z);
+    const frames = decoded[cv.dataset.cid] && decoded[cv.dataset.cid][a.name];
+    if (!frames) { ctx.fillStyle = "#9aa0ad"; ctx.font = "12px system-ui"; ctx.fillText("unmeasured", 8, 18); continue; }
+    const img = frames[i];
+    const tmp = document.createElement("canvas"); tmp.width = w; tmp.height = h; tmp.getContext("2d").putImageData(img, 0, 0);
+    ctx.drawImage(tmp, 0, 0, w * z, h * z);
+    const o = src[i].data, d = img.data;
+    const mark = (x, y, color) => { ctx.fillStyle = color; ctx.fillRect(x * z, y * z, z, z); };
+    if (state.ov.diff) for (let p = 0; p < w * h; p++) { const k = p * 4;
+      const e = Math.abs(o[k] - d[k]) + Math.abs(o[k + 1] - d[k + 1]) + Math.abs(o[k + 2] - d[k + 2]) + Math.abs(o[k + 3] - d[k + 3]);
+      if (e > 24) mark(p % w, (p / w) | 0, `rgba(255,40,80,${Math.min(0.85, 0.25 + e / 400)})`); }
+    if (state.ov.flicker) { const pd = frames[prev].data, po = src[prev].data;
+      for (let p = 0; p < w * h; p++) { const k = p * 4;
+        const cm = Math.abs(d[k] - pd[k]) + Math.abs(d[k + 1] - pd[k + 1]) + Math.abs(d[k + 2] - pd[k + 2]) + Math.abs(d[k + 3] - pd[k + 3]);
+        const om = Math.abs(o[k] - po[k]) + Math.abs(o[k + 1] - po[k + 1]) + Math.abs(o[k + 2] - po[k + 2]) + Math.abs(o[k + 3] - po[k + 3]);
+        if (cm > 12 && om <= 4) mark(p % w, (p / w) | 0, "rgba(255,220,0,.8)"); } }
+    if (state.ov.outline) { ctx.fillStyle = "rgba(0,230,255,.9)";
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const on = o[(y * w + x) * 4 + 3] >= 128; if (!on) continue;
+        const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1 || o[(y * w + x - 1) * 4 + 3] < 128 || o[(y * w + x + 1) * 4 + 3] < 128
+          || o[((y - 1) * w + x) * 4 + 3] < 128 || o[((y + 1) * w + x) * 4 + 3] < 128;
+        if (edge) ctx.fillRect(x * z + z / 2 - 0.5, y * z + z / 2 - 0.5, Math.max(1, z / 4), Math.max(1, z / 4)); } }
+    if (state.ov.grid) { const g = DATA.grid; ctx.strokeStyle = "rgba(255,255,255,.18)"; ctx.lineWidth = 1; ctx.beginPath();
+      for (const x of g.xs) { ctx.moveTo(x * z + .5, 0); ctx.lineTo(x * z + .5, h * z); }
+      for (const y of g.ys) { ctx.moveTo(0, y * z + .5); ctx.lineTo(w * z, y * z + .5); } ctx.stroke(); }
+    if (state.ov.pivot) { const [px, py] = DATA.pivot; ctx.strokeStyle = "#ff3df2"; ctx.lineWidth = 2; ctx.beginPath();
+      ctx.moveTo(px * z - 8, py * z); ctx.lineTo(px * z + 8, py * z); ctx.moveTo(px * z, py * z - 8); ctx.lineTo(px * z, py * z + 8); ctx.stroke(); }
+  }
+}
+
+let last = 0;
+function tick(t) {
+  const a = anim();
+  if (state.playing && t - last >= 1000 / a.fps) {
+    last = t;
+    if (!a.loop && state.frame === a.frames - 1) state.frame = 0; else state.frame = (state.frame + 1) % a.frames;
+    draw();
+  }
+  requestAnimationFrame(tick);
+}
+
+function controls() {
+  $("#setname").textContent = `${DATA.sprite_set} · ${DATA.canvas[0]}×${DATA.canvas[1]} · 목표 ${DATA.target}% 절감`;
+  for (const a of DATA.animations) { const b = document.createElement("button"); b.textContent = a.name;
+    b.onclick = () => { state.anim = a.name; state.frame = 0; [...$("#anims").children].forEach((x) => x.classList.toggle("on", x === b)); draw(); };
+    if (a.name === state.anim) b.classList.add("on"); $("#anims").appendChild(b); }
+  for (const z of DATA.zooms) { const b = document.createElement("button"); b.textContent = "×" + z;
+    b.onclick = () => { state.zoom = z; [...$("#zooms").children].forEach((x) => x.classList.toggle("on", x === b)); buildStage(); };
+    if (z === state.zoom) b.classList.add("on"); $("#zooms").appendChild(b); }
+  $("#play").onclick = () => { state.playing = !state.playing; $("#play").textContent = state.playing ? "❚❚ Pause" : "▶ Play"; $("#play").classList.toggle("on", state.playing); };
+  $("#step").onclick = () => { state.playing = false; $("#play").textContent = "▶ Play"; $("#play").classList.remove("on"); state.frame = (state.frame + 1) % anim().frames; draw(); };
+  for (const box of document.querySelectorAll("[data-ov]")) box.onchange = () => { state.ov[box.dataset.ov] = box.checked; draw(); };
+  $("#copy").onclick = () => navigator.clipboard && navigator.clipboard.writeText($("#cmd").textContent);
+}
+
+function table() {
+  const body = $("#table tbody"); body.innerHTML = "";
+  for (const c of DATA.candidates) {
+    const q = c.quality; const tr = document.createElement("tr"); if (state.shown.has(c.id)) tr.className = "shown";
+    tr.innerHTML = `<td>${c.label}</td><td>${c.grade_label}</td><td class="num">${q.delta_e_mean == null ? "—" : q.delta_e_mean.toFixed(4)}</td>
+      <td class="num">${pct(q.flicker)}</td><td class="num">${q.silhouette_iou == null ? "—" : q.silhouette_iou.toFixed(4)}</td>
+      <td class="num">${MiB(c.memory_bytes)}</td><td class="num">${c.reduction_percent.toFixed(1)}%</td>
+      <td><span class="badge v-${c.verdict}">${c.verdict_label}</span></td><td class="note">${(q.notes || []).join("; ")}</td>`;
+    tr.onclick = () => { if (c.id === "source") return; state.shown.has(c.id) ? state.shown.delete(c.id) : state.shown.add(c.id);
+      if (!c.frames) state.shown.delete(c.id); state.pick = c.id; table(); buildStage(); updateCmd(); };
+    body.appendChild(tr);
+  }
+  const s = [];
+  if (DATA.recommended) s.push(`추천: ${label(DATA.recommended)}`); else s.push("목표를 만족하는 후보가 없습니다.");
+  if (DATA.best_quality) s.push(`최고 화질: ${label(DATA.best_quality)}`);
+  if (DATA.smallest) s.push(`최소 메모리: ${label(DATA.smallest)}`);
+  if (!DATA.astc_encoder) s.push("astcenc 가 없어 ASTC 화질은 측정하지 않았습니다 (메모리는 정확).");
+  $("#summary").textContent = s.join(" · ");
+}
+function label(id) { const c = DATA.candidates.find((c) => c.id === id); return c ? c.label : id; }
+function updateCmd() { $("#cmd").textContent = `pixel-forge export ${DATA.input} --candidate ${state.pick === "source" ? (DATA.recommended || "source") : state.pick} --out <dir>`; }
+
+load().then(() => { controls(); table(); buildStage(); updateCmd(); requestAnimationFrame(tick); });
+</script>
+</body>
+</html>

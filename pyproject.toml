@@ -53,6 +53,8 @@ dev = [
 # wheel is the CUDA 13 build; a host that runs it on the CPU only takes PyTorch's CPU index
 # (`pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cpu`) before the extra.
 torch = ["torch>=2.13.0,<3"]
+# PixelForge reads its optimization request as YAML when PyYAML is present (JSON always works).
+yaml = ["pyyaml>=6"]
 
 # The console script is what removes the "which python?" question: pip writes it
 # with a shebang naming the interpreter of the environment it was installed
@@ -61,6 +63,8 @@ torch = ["torch>=2.13.0,<3"]
 # `python -m sprite_gen.cli`, so the two forms cannot drift.
 [project.scripts]
 sprite-gen = "sprite_gen.cli:main"
+# PixelForge (docs/pixel-forge.md): the game-resource optimizer beside sprite_gen.
+pixel-forge = "pixel_forge.cli:main"
 
 [project.urls]
 Repository = "https://github.com/aldegad/sprite-gen"
@@ -106,7 +110,7 @@ markers = [
 # `gen` at module scope) died on a non-editable install. The filesystem is the truth about
 # which packages exist; this derives from it so a new subpackage cannot go missing again.
 [tool.setuptools.packages.find]
-include = ["sprite_gen*"]
+include = ["sprite_gen*", "pixel_forge*"]
 
 # The curation SPA is package data, not a repo-side script asset: the server resolves it
 # relative to its own module (serve_curation.CURATOR_DIR), so it has to travel inside the
@@ -119,3 +123,4 @@ include = ["sprite_gen*"]
 # `curator/**/*` derives the answer from the filesystem, the same fix as packages.find above.
 [tool.setuptools.package-data]
 sprite_gen = ["serve/curator/**/*", "serve/composer/**/*", "video/*.mjs"]
+pixel_forge = ["viewer/*.html", "exporters/shaders/*"]

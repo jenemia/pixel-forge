@@ -1,0 +1,37 @@
+# PixelForge optimization request (docs/pixel-forge.md §3). Every key is optional.
+optimization:
+  target_memory_reduction: 90
+
+  preserve:
+    silhouette: true
+    pivot: true
+    animation_timing: true
+
+  palette:
+    candidates: [16, 32, 48, 64, 128, 256]
+    algorithm: median-cut      # median-cut | kmeans
+    distance: oklab            # oklab | weighted | rgb
+    protect: []                # e.g. ["#FF2030"] — colours that always keep a slot
+    auto_protect: true
+    lock: null                 # path to a palette.lock.json to use as-is
+
+  resolution:
+    detect_native_pixel_grid: true
+    allow_measured_grid: true
+
+  compression:
+    candidates:
+      - rgba8
+      - indexed
+      - sparse_indexed
+      - astc_4x4
+    tile: 8
+
+  packing:
+    padding: 1
+    max_size: 4096
+    power_of_two: false
+    mipmaps: false
+
+  dedupe:
+    tolerance: 0

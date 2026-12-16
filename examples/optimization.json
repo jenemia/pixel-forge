@@ -1,0 +1,9 @@
+{
+  "optimization": {
+    "target_memory_reduction": 90,
+    "preserve": {"silhouette": true, "pivot": true, "animation_timing": true},
+    "palette": {"candidates": [16, 32, 48, 64, 128, 256], "algorithm": "median-cut", "distance": "oklab", "auto_protect": true},
+    "resolution": {"detect_native_pixel_grid": true},
+    "compression": {"candidates": ["rgba8", "indexed", "sparse_indexed", "astc_4x4"]}
+  }
+}

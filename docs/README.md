@@ -131,6 +131,12 @@ grouping is derived from `sprite_gen/_modules.py`, the one taxonomy table.
 |---|---|
 | [cloud.md](cloud.md) | The opt-in SpriteGen cloud's five commands, with no local setup: `login` / `logout` / `whoami` (loopback PKCE, the token file), `gen --provider cloud` and `anim --provider cloud` on MAGI-2 (no silent spend: the quote, the confirmation, exit code 2, the `Idempotency-Key`), `open`, and `pull` (the bundle's checks, the folder swap that keeps the game engine's own files, merged pivots, `--with-normals`); and what the cloud leaves alone |
 
+## PixelForge (game-resource optimization)
+
+| Doc | Owns |
+|---|---|
+| [pixel-forge.md](pixel-forge.md) | `pixel-forge` (`pixel_forge/`): native pixel grid, swappable palettes with important-colour protection and locks, trim / de-duplicate / pack, index · sparse · ASTC textures and GPU memory, the memory-target optimizer and its verdicts, quality and regression checks, the comparison page, engine export |
+
 ## Runtime & process
 
 | Doc | Owns |
