@@ -75,7 +75,7 @@ testpaths = ["tests"]
 # run alone (`pytest tests/effects`). conftest.py stays at the tests/ root and is
 # imported by name (`from conftest import run_script`) from every subfolder, so the
 # tests/ dir must be on sys.path.
-pythonpath = ["tests"]
+pythonpath = [".", "tests"]
 # A hung subprocess test must become a named failure, not a silent stall. 120s is
 # generous for the extract/compose subprocess tests. The method is left to
 # pytest-timeout, which takes signal (SIGALRM) where the platform has it — Linux and

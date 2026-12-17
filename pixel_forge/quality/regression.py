@@ -37,7 +37,32 @@ def _candidate(report: dict, cid: str) -> dict:
     raise KeyError(f"candidate {cid!r} is not in the report")
 
 
+def _verify_sheet_indexed(baseline: dict, current: dict, memory_growth: float) -> list[Finding]:
+    findings: list[Finding] = []
+    if baseline.get("status") != current.get("status"):
+        findings.append(Finding("status", baseline.get("status"), current.get("status"),
+                                f"status changed {baseline.get('status')} -> {current.get('status')}"))
+    oq, nq = baseline.get("quality") or {}, current.get("quality") or {}
+    if oq and nq:
+        if nq.get("alpha_changed", 0) > oq.get("alpha_changed", 0):
+            findings.append(Finding("alpha_changed", oq.get("alpha_changed"), nq.get("alpha_changed"),
+                                    f"alpha_changed {oq.get('alpha_changed')} -> {nq.get('alpha_changed')}"))
+        if nq.get("rgb_mae", 0.0) > oq.get("rgb_mae", 0.0) + 0.05:
+            findings.append(Finding("rgb_mae", oq.get("rgb_mae"), nq.get("rgb_mae"),
+                                    f"rgb_mae {oq.get('rgb_mae'):.4f} -> {nq.get('rgb_mae'):.4f} (tolerance 0.05)"))
+        if nq.get("delta_e_mean", 0.0) > oq.get("delta_e_mean", 0.0) + 0.002:
+            findings.append(Finding("delta_e_mean", oq.get("delta_e_mean"), nq.get("delta_e_mean"),
+                                    f"delta_e_mean {oq.get('delta_e_mean'):.4f} -> {nq.get('delta_e_mean'):.4f} (tolerance 0.002)"))
+    ob = (baseline.get("bytes") or {}).get("indexed_gpu")
+    nb = (current.get("bytes") or {}).get("indexed_gpu")
+    if ob is not None and nb is not None and nb > ob * (1 + memory_growth):
+        findings.append(Finding("indexed_gpu", ob, nb, f"indexed_gpu grew {ob} -> {nb} bytes"))
+    return findings
+
+
 def verify(baseline: dict, current: dict, candidate: str | None = None, memory_growth: float = 0.0) -> list[Finding]:
+    if baseline.get("kind") == "pixel-forge-sheet-indexed" or current.get("kind") == "pixel-forge-sheet-indexed":
+        return _verify_sheet_indexed(baseline, current, memory_growth)
     cid = candidate or baseline.get("shipped") or baseline.get("recommended")
     if not cid:
         raise ValueError("the baseline names no shipped or recommended candidate; pass --candidate")

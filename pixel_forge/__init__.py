@@ -12,4 +12,4 @@ The extension never edits `sprite_gen`; it only imports a few of its measured bu
 to merge. See docs/pixel-forge.md.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

@@ -41,10 +41,32 @@ DEFAULTS: dict = {
     "resolution": {"detect_native_pixel_grid": True, "allow_measured_grid": True},
     "compression": {"candidates": ["rgba8", "indexed", "sparse_indexed", "rgb_tiles", "indexed_tiles", "astc_4x4"],
                     "tile": 8},
-    "packing": {"padding": 1, "max_size": 4096, "power_of_two": False, "mipmaps": False},
+    "packing": {"padding": 1, "trim_margin": 0, "max_size": 4096, "power_of_two": False, "mipmaps": False},
     "dedupe": {"tolerance": 0.0},
     "quality": {},
     "lossless": False,
+}
+
+PRESETS: dict[str, dict] = {
+    "mobile-indexed-255": {
+        "target_memory_reduction": 70.0,
+        "palette": {"candidates": [255], "algorithm": "kmeans", "distance": "oklab", "auto_protect": False},
+        "resolution": {"detect_native_pixel_grid": False, "allow_measured_grid": False},
+        "compression": {"candidates": ["indexed"]},
+    },
+    "mobile-pft1-255": {
+        "target_memory_reduction": 85.0,
+        "palette": {"candidates": [255], "algorithm": "kmeans", "distance": "oklab", "auto_protect": False},
+        "resolution": {"detect_native_pixel_grid": False, "allow_measured_grid": False},
+        "compression": {"candidates": ["indexed_tiles"]},
+    },
+    "lossless-rgb-tiles": {
+        "target_memory_reduction": 65.0,
+        "lossless": True,
+        "palette": {"candidates": []},
+        "resolution": {"detect_native_pixel_grid": False, "allow_measured_grid": False},
+        "compression": {"candidates": ["rgb_tiles"]},
+    },
 }
 
 
@@ -65,9 +87,15 @@ def parse_hex(value: str) -> tuple[int, int, int]:
     return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16)
 
 
-def normalize(raw: dict | None) -> dict:
+def normalize(raw: dict | None, preset: str | None = None) -> dict:
     raw = raw or {}
-    conf = _merge(DEFAULTS, raw.get("optimization", raw))
+    base = DEFAULTS
+    preset_name = preset or raw.get("preset") or (raw.get("optimization") or {}).get("preset")
+    if preset_name is not None:
+        if preset_name not in PRESETS:
+            raise ValueError(f"unknown preset {preset_name!r}; choose from {', '.join(PRESETS)}")
+        base = _merge(base, PRESETS[preset_name])
+    conf = _merge(base, raw.get("optimization", raw))
     target = float(conf["target_memory_reduction"])
     if not 0 <= target < 100:
         raise ValueError("target_memory_reduction is a percentage in [0, 100)")
@@ -85,14 +113,18 @@ def normalize(raw: dict | None) -> dict:
     for name in conf["compression"]["candidates"]:
         if name not in FORMATS:
             raise ValueError(f"unknown compression candidate {name!r}; choose from {', '.join(FORMATS)}")
+    trim_margin = int(conf["packing"].get("trim_margin", 0))
+    if trim_margin < 0:
+        raise ValueError(f"packing.trim_margin must be >= 0, got {trim_margin}")
+    conf["packing"]["trim_margin"] = trim_margin
     conf["dedupe"]["tolerance"] = float(conf["dedupe"]["tolerance"])
     conf["lossless"] = bool(conf.get("lossless", False))
     return conf
 
 
-def load_config(path: str | Path | None) -> dict:
+def load_config(path: str | Path | None, preset: str | None = None) -> dict:
     if path is None:
-        return normalize({})
+        return normalize({}, preset=preset)
     path = Path(path)
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() in (".yaml", ".yml"):
@@ -100,5 +132,5 @@ def load_config(path: str | Path | None) -> dict:
             import yaml  # noqa: PLC0415 — optional
         except ImportError:
             raise SystemExit(f"{path} is YAML: install PyYAML (pip install 'sprite-gen[yaml]') or use JSON") from None
-        return normalize(yaml.safe_load(text))
-    return normalize(json.loads(text))
+        return normalize(yaml.safe_load(text), preset=preset)
+    return normalize(json.loads(text), preset=preset)

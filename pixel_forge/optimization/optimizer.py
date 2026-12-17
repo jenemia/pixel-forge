@@ -159,7 +159,8 @@ def build_variant(sprite_set: SpriteSet, grid: NativeGrid | None, palette: Palet
         per_index[n] = index_flat[at:at + k] if index_flat is not None else None
         at += k
 
-    trimmed = {n: [trim(f) for f in per_anim[n]] for n in names}
+    trim_margin = int(conf["packing"].get("trim_margin", 0))
+    trimmed = {n: [trim(f, padding=trim_margin) for f in per_anim[n]] for n in names}
     dd = dedupe(trimmed, conf["dedupe"]["tolerance"])
     pk = conf["packing"]
     packing = pack([u.size for u in dd.unique], padding=int(pk["padding"]), max_size=int(pk["max_size"]),
